@@ -1,4 +1,4 @@
--- UGC Hub v2 (Delta Android) para Flex UGC
+-- UGC Hub v3 (Delta Android) para Flex UGC
 local function principal()
 local Players = game:GetService("Players")
 local TS = game:GetService("TweenService")
@@ -142,11 +142,15 @@ local function ver(n)
 	paginas[n].Position = UDim2.fromOffset(230, 74)
 	anim(paginas[n], 0.3, {Position = UDim2.fromOffset(196, 74)}, Enum.EasingStyle.Back)
 end
-for i, nombre in ipairs({"Sniper", "Códigos", "UGC gratis"}) do
+for i, nombre in ipairs({"Sniper", "Códigos", "En vivo", "Gratis", "Tiempo"}) do
 	paginas[i] = crear("Frame", panel, 196, 74, 244, 144, nil, OSCURO, 1)
-	tabs[i] = boton(panel, 196 + (i - 1) * 83, 40, 78, 28, nombre, AZUL, function() ver(i) end)
+	tabs[i] = boton(panel, 196 + (i - 1) * 49, 40, 47, 28, nombre, AZUL, function() ver(i) end)
+	tabs[i].TextSize = 10
 end
-local sniper, pCodigos, pGratis = paginas[1], paginas[2], paginas[3]
+local sniper, pCodigos, pVivo, pGratis, pTiempo = paginas[1], paginas[2], paginas[3], paginas[4], paginas[5]
+local asa = crear("Frame", panel, 0, 40, 190, 212, nil, OSCURO, 1)
+asa.Active = true
+arrastrar(asa, panel)
 
 -- ===== Canje =====
 local cajaManual, btnManual
@@ -158,46 +162,96 @@ local function visible(o)
 	end
 	return o == pg
 end
+local function normal(t)
+	return (t:gsub("Ó", "o"):gsub("ó", "o"):lower())
+end
 local function textoDe(b)
-	local t = b:IsA("TextButton") and b.Text or ""
+	local t = b:IsA("TextButton") and b.ContentText or ""
 	if t == "" then
 		local l = b:FindFirstChildWhichIsA("TextLabel", true)
-		t = l and l.Text or ""
+		t = l and l.ContentText or ""
 	end
-	return (t:lower():gsub("^%s+", ""):gsub("%s+$", ""))
+	return (normal(t):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 local function buscar()
-	local box, btn, respaldo
-	for _, o in ipairs(pg:GetDescendants()) do
-		if not o:IsDescendantOf(gui) and o:IsA("GuiObject") and visible(o) then
-			if o:IsA("TextBox") then
-				if (o.Name .. o.PlaceholderText .. o.Text):lower():find("code") then box = o end
-			elseif o:IsA("GuiButton") then
-				local t = textoDe(o)
-				if t == "redeem" then btn = o
-				elseif o.Name:lower():find("redeem") and not t:find("a code") then respaldo = o end
+	local box, btn = cajaManual, btnManual
+	if not (box and visible(box)) then
+		box = nil
+		for _, o in ipairs(pg:GetDescendants()) do
+			if o:IsA("TextBox") and not o:IsDescendantOf(gui) and o:FindFirstAncestorOfClass("ScreenGui") and visible(o) then
+				local p = normal(o.Name .. " " .. o.PlaceholderText)
+				if p:find("code") or p:find("codigo") then box = o break end
 			end
 		end
 	end
-	if cajaManual and visible(cajaManual) then box = cajaManual end
-	if btnManual and visible(btnManual) then return box, btnManual end
-	return box, btn or respaldo
+	if not box then return end
+	if btn and visible(btn) then return box, btn end
+	local a = box.Parent
+	while a and a ~= pg do
+		for _, o in ipairs(a:GetDescendants()) do
+			if o:IsA("GuiButton") and visible(o) then
+				local t = textoDe(o)
+				if t == "canjear" or t == "redeem" then return box, o end
+			end
+		end
+		a = a.Parent
+	end
+	return box
 end
 local function pulsar(b)
-	for _, s in ipairs({b.Activated, b.MouseButton1Click, b.MouseButton1Up, b.MouseButton1Down}) do
-		if #getconnections(s) > 0 then
-			firesignal(s)
+	for _, n in ipairs({"Activated", "MouseButton1Click", "MouseButton1Up", "MouseButton1Down"}) do
+		local ok, c = pcall(getconnections, b[n])
+		if ok and #c > 0 then
+			firesignal(b[n])
 			return true
 		end
 	end
 	return false
 end
-local function abrirMenu()
+local function tocar(claves)
 	for _, o in ipairs(pg:GetDescendants()) do
 		if o:IsA("GuiButton") and not o:IsDescendantOf(gui) and visible(o) then
 			local t = textoDe(o)
-			if t:find("redeem a code") or t:find("redeem code") then return pulsar(o) end
+			for _, k in ipairs(claves) do
+				if t:find(k, 1, true) then return pulsar(o) end
+			end
 		end
+	end
+end
+local function abrirDialogo()
+	local box, btn = buscar()
+	if box and btn then return box, btn end
+	local menu = {"canjear un codigo", "redeem a code"}
+	if not tocar(menu) then
+		tocar({"codigos ugc", "ugc codes"})
+		task.wait(1)
+		tocar(menu)
+	end
+	task.wait(1)
+	return buscar()
+end
+local function segundos(t)
+	t = normal(t)
+	if t:find("^hace") or t:find(" ago") or t:find("diaria") or t:find("daily") then return end
+	local h, m, seg = t:match("(%d+):(%d%d):(%d%d)")
+	if h then return tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(seg) end
+	local total = (tonumber(t:match("(%d+)%s*h")) or 0) * 3600 + (tonumber(t:match("(%d+)%s*min") or t:match("(%d+)%s*m%f[%A]")) or 0) * 60
+	if total > 0 then return total end
+end
+local function tiempos()
+	local r = {}
+	for _, o in ipairs(pg:GetDescendants()) do
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and not o:IsDescendantOf(gui) and o:FindFirstAncestorOfClass("ScreenGui") and visible(o) then
+			r[o] = segundos(o.ContentText)
+		end
+	end
+	return r
+end
+local agregar
+local nombres = {}
+local function alCanjear(codigo, antes)
+	for o, seg in pairs(tiempos()) do
+		if not antes[o] then return agregar(codigo, seg) end
 	end
 end
 
@@ -221,20 +275,18 @@ local function iniciar(lista, repetir)
 		local ok, err = pcall(function()
 			repeat
 				for n, c in ipairs(lista) do
-					local box, btn = buscar()
-					if not (box and btn) then
-						abrirMenu()
-						task.wait(1)
-						box, btn = buscar()
-					end
+					local box, btn = abrirDialogo()
 					if turno ~= mio then return end
-					if not (box and btn) then return detener("Abre Redeem o usa CALIBRAR") end
+					if not (box and btn) then return detener("Abre Canjear o usa CALIBRAR") end
 					box.Text = c
-					task.wait(0.3)
+					task.wait(0.4)
 					if turno ~= mio then return end
+					local antes = tiempos()
 					if not pulsar(btn) then return detener("No pude pulsar. CALIBRAR") end
 					estado.Text = "Enviado " .. n .. "/" .. #lista .. ": " .. c
-					task.wait(4)
+					task.wait(2)
+					alCanjear(c, antes)
+					task.wait(3)
 					if turno ~= mio then return end
 				end
 			until not repetir
@@ -309,6 +361,7 @@ local listaC = lista(pCodigos, 34, 110)
 for codigo, nombre in TABLA:gmatch("([%w_]+)=([^;\n]+)") do
 	local item = {codigo = codigo, on = true}
 	marcados[#marcados + 1] = item
+	nombres[codigo] = nombre
 	local f = crear("Frame", listaC, 0, 0, 238, 30, nil, OSCURO, 0.2)
 	boton(f, 3, 4, 22, 22, "✔", VERDE, function(b)
 		item.on = not item.on
@@ -330,6 +383,16 @@ end)
 boton(pCodigos, 184, 0, 60, 28, "Parar", ROJO, function() detener() end)
 
 -- ===== UGC gratis del catálogo =====
+local function extraer(t)
+	local u = t:gsub("：", ":"):gsub("Ó", "O"):gsub("ó", "O"):upper()
+	for _, p in ipairs({"CODIGO%s*GRATIS%s*[:=]%s*([%w_]+)", "CODIGO%s*[:=]%s*([%w_]+)", "CODE?%s*[:=]%s*([%w_]+)", "^%W*([%u%d]+)%s*|"}) do
+		local c = u:match(p)
+		if c then
+			local k = t:upper():find(c, 1, true)
+			return k and t:sub(k, k + #c - 1) or c
+		end
+	end
+end
 local listaG = lista(pGratis, 0, 110)
 local paginasCat, cargando
 local function fila(it)
@@ -337,7 +400,8 @@ local function fila(it)
 	local l = crear("TextLabel", f, 6, 0, 118, 30, it.Name, OSCURO, 1)
 	l.TextSize, l.TextXAlignment = 10, Enum.TextXAlignment.Left
 	l.TextTruncate = Enum.TextTruncate.AtEnd
-	boton(f, 127, 4, 44, 22, "ID", AZUL, function() copiar(tostring(it.Id)) end)
+	local cod = extraer(it.Name) or extraer(it.Description or "")
+	boton(f, 127, 4, 44, 22, cod and "Código" or "ID", AZUL, function() copiar(cod or tostring(it.Id)) end)
 	boton(f, 174, 4, 60, 22, "Comprar", VERDE, function()
 		game:GetService("MarketplaceService"):PromptPurchase(lp, it.Id)
 		estado.Text = "Confirma en la ventana de Roblox"
@@ -370,8 +434,153 @@ local function cargar()
 	end)
 end
 boton(pGratis, 0, 116, 244, 28, "Más UGC gratis", AZUL, cargar)
-tabs[3].Activated:Connect(function()
+tabs[4].Activated:Connect(function()
 	if not paginasCat then cargar() end
+end)
+
+-- ===== Tablero del juego en vivo =====
+local listaV = lista(pVivo, 0, 144)
+local function esAutor(o)
+	if not o:IsA("TextLabel") or o:IsDescendantOf(gui) then return false end
+	local t = normal(o.ContentText)
+	return t:find("creados por") ~= nil or t:find("created by") ~= nil
+end
+local function refrescar()
+	local autores = {}
+	for _, cont in ipairs({pg, workspace}) do
+		for _, o in ipairs(cont:GetDescendants()) do
+			if esAutor(o) then autores[#autores + 1] = o end
+		end
+	end
+	for _, h in ipairs(listaV:GetChildren()) do
+		if h:IsA("GuiObject") then h:Destroy() end
+	end
+	local vistos, total = {}, 0
+	for _, a in ipairs(autores) do
+		local row = a.Parent
+		for _ = 1, 2 do
+			local p = row.Parent
+			if not (p and p:IsA("GuiObject")) then break end
+			local n = 0
+			for _, o in ipairs(p:GetDescendants()) do
+				if esAutor(o) then n = n + 1 end
+			end
+			if n ~= 1 then break end
+			row = p
+		end
+		local nombre, intentar = "", nil
+		for _, o in ipairs(row:GetDescendants()) do
+			if o:IsA("GuiButton") and (textoDe(o) == "intentar" or textoDe(o) == "try") then
+				intentar = o
+			elseif o:IsA("TextLabel") and o ~= a then
+				local t = normal(o.ContentText)
+				if not t:find("^hace") and not t:find(" ago") and t ~= "intentar" and t ~= "favorito" and #o.ContentText > #nombre then
+					nombre = o.ContentText
+				end
+			end
+		end
+		if nombre ~= "" and not vistos[nombre] and total < 30 then
+			vistos[nombre], total = true, total + 1
+			local cod = extraer(nombre)
+			if cod then nombres[cod] = nombre end
+			local f = crear("Frame", listaV, 0, 0, 238, 34, nil, OSCURO, 0.2)
+			local l = crear("TextLabel", f, 4, 0, 136, 34, nombre, OSCURO, 1)
+			l.TextSize, l.TextXAlignment = 9, Enum.TextXAlignment.Left
+			l.TextTruncate = Enum.TextTruncate.AtEnd
+			boton(f, 142, 6, 44, 22, "Copiar", AZUL, function() copiar(cod or nombre) end)
+			boton(f, 189, 6, 46, 22, "Canjear", VERDE, function()
+				if intentar and intentar.Parent then
+					local antes = tiempos()
+					pulsar(intentar)
+					estado.Text = "Intentando..."
+					task.wait(2)
+					alCanjear(cod or "", antes)
+				elseif cod then
+					iniciar({cod}, false)
+				else
+					estado.Text = "No encontré el código"
+				end
+			end)
+		end
+	end
+	estado.Text = total > 0 and (total .. " UGC en el tablero") or "Acércate al tablero de códigos"
+end
+tabs[3].Activated:Connect(refrescar)
+task.spawn(function()
+	while gui.Parent do
+		task.wait(8)
+		if gui.Parent and panel.Visible and pVivo.Visible then pcall(refrescar) end
+	end
+end)
+
+-- ===== Notificador con cuenta regresiva =====
+local Http = game:GetService("HttpService")
+local pendientes, relojes = {}, {}
+pcall(function() pendientes = Http:JSONDecode(readfile("ugchub_tiempos.json")) end)
+local listaT = lista(pTiempo, 34, 110)
+local function guardar()
+	pcall(function() writefile("ugchub_tiempos.json", Http:JSONEncode(pendientes)) end)
+end
+local function reloj(e)
+	local r = e.fin - os.time()
+	if r <= 0 then return "¡LIBRE!" end
+	return string.format("%02d:%02d:%02d", math.floor(r / 3600), math.floor(r / 60) % 60, r % 60)
+end
+local function dibujar()
+	for _, h in ipairs(listaT:GetChildren()) do
+		if h:IsA("GuiObject") then h:Destroy() end
+	end
+	relojes = {}
+	for i, e in ipairs(pendientes) do
+		local f = crear("Frame", listaT, 0, 0, 238, 34, nil, OSCURO, 0.2)
+		local l = crear("TextLabel", f, 4, 0, 196, 34, e.nombre .. "\n" .. reloj(e), OSCURO, 1)
+		l.TextSize, l.TextXAlignment = 10, Enum.TextXAlignment.Left
+		relojes[e] = l
+		boton(f, 208, 6, 26, 22, "X", ROJO, function()
+			table.remove(pendientes, i)
+			guardar()
+			dibujar()
+		end)
+	end
+end
+agregar = function(codigo, seg)
+	for i = #pendientes, 1, -1 do
+		if codigo ~= "" and pendientes[i].codigo == codigo then table.remove(pendientes, i) end
+	end
+	local e = {codigo = codigo, nombre = nombres[codigo] or (codigo ~= "" and codigo or "UGC"), fin = os.time() + seg}
+	pendientes[#pendientes + 1] = e
+	guardar()
+	dibujar()
+	estado.Text = "⏱ Agregado: " .. reloj(e)
+end
+local tCod = crear("TextBox", pTiempo, 0, 0, 110, 28, "", OSCURO, 0.2)
+tCod.PlaceholderText, tCod.ClearTextOnFocus = "Código", false
+local tHor = crear("TextBox", pTiempo, 114, 0, 60, 28, "", OSCURO, 0.2)
+tHor.PlaceholderText, tHor.ClearTextOnFocus = "Horas", false
+boton(pTiempo, 178, 0, 66, 28, "Agregar", VERDE, function()
+	local h = tonumber((tHor.Text:gsub(",", ".")))
+	if tCod.Text == "" or not h then estado.Text = "Pon código y horas" return end
+	agregar(tCod.Text, math.floor(h * 3600))
+end)
+dibujar()
+task.spawn(function()
+	while gui.Parent do
+		for e, l in pairs(relojes) do
+			l.Text = e.nombre .. "\n" .. reloj(e)
+		end
+		for _, e in ipairs(pendientes) do
+			if not e.listo and not activo and os.time() >= e.fin then
+				e.listo = true
+				guardar()
+				pcall(function()
+					game:GetService("StarterGui"):SetCore("SendNotification", {Title = "¡UGC libre!", Text = e.nombre, Duration = 30})
+				end)
+				if e.codigo ~= "" then iniciar({e.codigo}, false) end
+				break
+			end
+		end
+		task.wait(1)
+	end
 end)
 
 -- ===== Bolita =====
